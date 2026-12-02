@@ -22,6 +22,24 @@ Start by reading `package.json` to determine the current version. Then confirm w
 - Tag format: `v<version>` (e.g. `v2026.4.0` — *example*)
 - Release branch format: `release/<YYYY>.<EVEN_MINOR>` (e.g. `release/2026.4` — *example*)
 
+## Testing the release pipeline with `release/0.0.0`
+
+`release/0.0.0` is a reserved test branch for exercising the stable pipeline
+without releasing. Pushes to it trigger `build/azure-devdiv-pipeline.stable.yml`,
+which stamps the version as `0.0.0` and forces `publishExtension` off. The build
+and package stages run; the validation gate, signing, GitHub tag/release
+creation, and Marketplace publishing are skipped.
+
+- Use it only to test pipeline or build changes, never for a real release, and
+  never tag it.
+- It is the only `release/*` branch that may be force-updated. Confirm with the
+  user first, because every push queues an Azure build:
+  ```
+  git push upstream <COMMIT>:refs/heads/release/0.0.0 --force
+  ```
+- Never open PRs into `release/0.0.0` or merge it elsewhere. A green run proves
+  only that the build and packaging succeeded, not that anything was published.
+
 ## Release Workflow
 
 Work through each phase in order. After presenting each phase's steps, **ask the user to confirm they have completed them before moving on**.
