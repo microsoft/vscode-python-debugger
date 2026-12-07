@@ -15,9 +15,9 @@ import * as envParser from '../../../../extension/common/variables/environment';
 import * as vscodeapi from '../../../../extension/common/vscodeapi';
 import { OSType } from '../../../../extension/common/platform';
 import {
+    collapseEnvironmentVariableCase,
     getDebugEnvironmentVariables,
     getProgram,
-    normalizeEnvironmentVariableCase,
 } from '../../../../extension/debugger/configuration/resolvers/helper';
 
 suite('Debugging - Helpers', () => {
@@ -77,28 +77,10 @@ suite('Debugging - Helpers', () => {
         expect(program).to.be.equal(undefined, 'Not undefined');
     });
 
-    suite('normalizeEnvironmentVariableCase', () => {
-        test('Merges "Path" and "PATH" into a single entry on Windows', () => {
-            const result = normalizeEnvironmentVariableCase(
-                { Path: 'C:a;C:\b', PATH: 'C:\b;C:c', FOO: '1' },
-                OSType.Windows,
-            );
-            expect(result).to.deep.equal({ Path: 'C:a;C:\b;C:c', FOO: '1' });
-        });
-
-        test('Last value wins for other variables differing only in case on Windows', () => {
-            const result = normalizeEnvironmentVariableCase({ Foo: '1', FOO: '2' }, OSType.Windows);
-            expect(result).to.deep.equal({ FOO: '2' });
-        });
-
-        test('Renames a lone "PATH" to the canonical "Path" on Windows', () => {
-            const result = normalizeEnvironmentVariableCase({ PATH: 'C:a' }, OSType.Windows);
-            expect(result).to.deep.equal({ Path: 'C:a' });
-        });
-
+    suite('collapseEnvironmentVariableCase', () => {
         test('Leaves env untouched on non-Windows platforms', () => {
             const env = { Path: 'a', PATH: 'b' };
-            expect(normalizeEnvironmentVariableCase(env, OSType.Linux)).to.deep.equal(env);
+            expect(collapseEnvironmentVariableCase(env, {}, {}, OSType.Linux)).to.deep.equal(env);
         });
     });
 
@@ -135,6 +117,27 @@ suite('Debugging - Helpers', () => {
 
             expect(env.FOO).to.equal('launch');
             expect(Object.keys(env).filter((k) => k.toUpperCase() === 'FOO')).to.have.length(1);
+        });
+
+        test('Does not add a default when a differently cased variable is present', async () => {
+            setup_({ Path: 'system-dir' });
+
+            const env = await getDebugEnvironmentVariables({ env: { pythonunbuffered: '0' } } as any);
+
+            expect(env.pythonunbuffered).to.equal('0');
+            expect(env).to.not.have.property('PYTHONUNBUFFERED');
+        });
+
+        test('Combines PYTHONPATH variants without losing system entries', async () => {
+            setup_({ PYTHONPATH: 'system' });
+
+            const env = await getDebugEnvironmentVariables({
+                env: { PythonPath: 'launch' },
+                console: 'internalConsole',
+            } as any);
+
+            expect(env.PYTHONPATH).to.equal(['launch', 'system'].join(delimiter));
+            expect(env).to.not.have.property('PythonPath');
         });
 
         test('Launch PATH entries come before the system PATH and no duplicate key remains', async () => {

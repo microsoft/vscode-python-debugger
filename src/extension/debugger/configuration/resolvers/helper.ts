@@ -4,6 +4,7 @@
 
 'use strict';
 
+import * as path from 'path';
 import { PYTHON_LANGUAGE } from '../../../common/constants';
 import { getOSType, OSType } from '../../../common/platform';
 import { getSearchPathEnvVarNames } from '../../../common/utils/exec';
@@ -12,45 +13,59 @@ import { getActiveTextEditor } from '../../../common/vscodeapi';
 import { LaunchRequestArguments } from '../../../types';
 import * as envParser from '../../../common/variables/environment';
 
+// Variables holding a list of directories: their case variants are combined rather than replaced.
+const PATH_LIST_VARIABLES = ['Path', 'PYTHONPATH'];
+
+function findKeys(vars: EnvironmentVariables, name: string, ostype: OSType): string[] {
+    if (ostype !== OSType.Windows) {
+        return Object.prototype.hasOwnProperty.call(vars, name) ? [name] : [];
+    }
+    const upper = name.toUpperCase();
+    return Object.keys(vars).filter((key) => key.toUpperCase() === upper);
+}
+
 /**
- * Environment variable names are case-insensitive on Windows, but debugpy rejects an "env"
- * that contains keys differing only in case (e.g. both "Path" and "PATH"). Collapse such keys
- * within a single source into one entry. All spellings of the executable search path are
- * renamed to the canonical one and their distinct entries merged in order; for any other
- * variable the last value wins.
+ * Environment variable names are case-insensitive on Windows, but debugpy rejects an "env" that
+ * contains keys differing only in case (e.g. both "Path" and "PATH"). Collapse such keys in the
+ * completed environment into one entry.
+ *
+ * Key order in `env` does not say where a value came from, so the sources are passed in as well:
+ * an ordinary variable takes the launch value, then the env file value, then whatever is left.
+ * Directory lists are combined as env file, launch, then the remaining (system) entries.
  */
-export function normalizeEnvironmentVariableCase(
+export function collapseEnvironmentVariableCase(
     env: EnvironmentVariables,
+    launchVars: EnvironmentVariables,
+    envFileVars: EnvironmentVariables,
     ostype: OSType = getOSType(),
 ): EnvironmentVariables {
     if (ostype !== OSType.Windows) {
         return env;
     }
-    const canonicalPathName = getSearchPathEnvVarNames(ostype)[0];
-    const keyByUpper = new Map<string, string>();
-    const result: EnvironmentVariables = {};
-    for (const key of Object.keys(env)) {
-        const upper = key.toUpperCase();
-        const isPath = upper === canonicalPathName.toUpperCase();
-        const finalKey = isPath ? canonicalPathName : key;
-        const existingKey = keyByUpper.get(upper);
-        const current = env[key];
-        if (existingKey === undefined) {
-            keyByUpper.set(upper, finalKey);
-            result[finalKey] = current;
+    const result: EnvironmentVariables = { ...env };
+    for (const name of Object.keys(env)) {
+        const variants = findKeys(result, name, ostype);
+        if (variants.length < 2) {
             continue;
         }
-        const previous = result[existingKey];
-        delete result[existingKey];
-        keyByUpper.set(upper, finalKey);
-        if (isPath && typeof previous === 'string' && typeof current === 'string') {
-            const entries = [...previous.split(';'), ...current.split(';')].filter(
-                (entry, index, all) => entry.length > 0 && all.indexOf(entry) === index,
-            );
-            result[finalKey] = entries.join(';');
+        const listName = PATH_LIST_VARIABLES.find((v) => v.toUpperCase() === name.toUpperCase());
+        const valuesFrom = (vars: EnvironmentVariables) => findKeys(vars, name, ostype).map((key) => vars[key]);
+        let finalKey: string;
+        let value: string | undefined;
+        if (listName) {
+            finalKey = listName;
+            const entries = [...valuesFrom(envFileVars), ...valuesFrom(launchVars), ...valuesFrom(result)]
+                .flatMap((list) => (list ? list.split(path.delimiter) : []))
+                .filter((entry) => entry.length > 0);
+            value = Array.from(new Set(entries)).join(path.delimiter);
         } else {
-            result[finalKey] = current;
+            const source = [launchVars, envFileVars].find((vars) => findKeys(vars, name, ostype).length > 0) ?? result;
+            const keys = findKeys(source, name, ostype);
+            finalKey = keys[keys.length - 1];
+            value = source[finalKey];
         }
+        variants.forEach((key) => delete result[key]);
+        result[finalKey] = value;
     }
     return result;
 }
@@ -59,13 +74,12 @@ export async function getDebugEnvironmentVariables(args: LaunchRequestArguments)
     const pathVariableName = getSearchPathEnvVarNames()[0];
 
     // Merge variables from both .env file and env json variables.
-    // On Windows, names that differ only in case (e.g. "PATH" vs "Path") are the same variable, so
-    // canonicalize each source before combining them to keep launch > env file > system precedence.
-    const debugLaunchEnvVars = normalizeEnvironmentVariableCase(
-        args.env && Object.keys(args.env).length > 0 ? { ...args.env } : {},
-    ) as Record<string, string>;
+    const debugLaunchEnvVars: Record<string, string> =
+        args.env && Object.keys(args.env).length > 0
+            ? ({ ...args.env } as Record<string, string>)
+            : ({} as Record<string, string>);
     const envFileVars = await envParser.parseFile(args.envFile, debugLaunchEnvVars);
-    const env = envFileVars ? normalizeEnvironmentVariableCase({ ...envFileVars }) : {};
+    const env = envFileVars ? { ...envFileVars } : {};
 
     // "overwrite: true" to ensure that debug-configuration env variable values
     // take precedence over env file.
@@ -101,18 +115,20 @@ export async function getDebugEnvironmentVariables(args: LaunchRequestArguments)
         }
     }
 
-    if (!env.hasOwnProperty('PYTHONIOENCODING')) {
+    const ostype = getOSType();
+    if (findKeys(env, 'PYTHONIOENCODING', ostype).length === 0) {
         env.PYTHONIOENCODING = 'UTF-8';
     }
-    if (!env.hasOwnProperty('PYTHONUNBUFFERED')) {
+    if (findKeys(env, 'PYTHONUNBUFFERED', ostype).length === 0) {
         env.PYTHONUNBUFFERED = '1';
     }
 
     if (args.gevent) {
+        findKeys(env, 'GEVENT_SUPPORT', ostype).forEach((key) => delete env[key]);
         env.GEVENT_SUPPORT = 'True'; // this is read in pydevd_constants.py
     }
 
-    return normalizeEnvironmentVariableCase(env);
+    return collapseEnvironmentVariableCase(env, debugLaunchEnvVars, envFileVars ?? {}, ostype);
 }
 
 export function getProgram(): string | undefined {
