@@ -25,9 +25,30 @@ SUPPORTED_DEBUGPY_CPYTHONS = [
 ]
 
 
-# Single source of truth for the debugpy version we bundle.
-# Update this when bumping debugpy (and update bundled/libs/debugpy accordingly).
-DEBUGPY_VERSION = "1.8.21"
+BUNDLED_REQUIREMENTS = pathlib.Path(__file__).parent / "bundled" / "requirements.txt"
+
+
+def _read_debugpy_version(requirements: pathlib.Path) -> str:
+    pins = []
+    for line in requirements.read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        match = re.fullmatch(r"debugpy==([0-9][0-9A-Za-z.+!-]*)", line)
+        if not match:
+            raise ValueError(
+                f"{requirements}: expected 'debugpy==<version>', got {line!r}"
+            )
+        pins.append(match.group(1))
+    if len(pins) != 1:
+        raise ValueError(
+            f"{requirements}: expected exactly one debugpy pin, found {len(pins)}"
+        )
+    return pins[0]
+
+
+# Read the same pin that SBOM component detection scans.
+DEBUGPY_VERSION = _read_debugpy_version(BUNDLED_REQUIREMENTS)
 
 
 def _build_debugpy_wheel_requests(vsce_target: str, version: str) -> list[dict]:

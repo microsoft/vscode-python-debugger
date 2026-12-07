@@ -1,0 +1,4 @@
+# Single source of truth for the debugpy version bundled into bundled/libs.
+# noxfile.py reads this pin; SBOM component detection can also discover it.
+# This file is excluded from the VSIX by .vscodeignore.
+debugpy==1.8.21
