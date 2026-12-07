@@ -80,7 +80,7 @@ suite('Debugging - Helpers', () => {
     suite('collapseEnvironmentVariableCase', () => {
         test('Leaves env untouched on non-Windows platforms', () => {
             const env = { Path: 'a', PATH: 'b' };
-            expect(collapseEnvironmentVariableCase(env, {}, {}, OSType.Linux)).to.deep.equal(env);
+            expect(collapseEnvironmentVariableCase(env, {}, {}, {}, OSType.Linux)).to.deep.equal(env);
         });
     });
 
@@ -138,6 +138,52 @@ suite('Debugging - Helpers', () => {
 
             expect(env.PYTHONPATH).to.equal(['launch', 'system'].join(delimiter));
             expect(env).to.not.have.property('PythonPath');
+        });
+
+        test('Rebuilds a list from its sources rather than the merged value', () => {
+            const result = collapseEnvironmentVariableCase(
+                { Path: 'stale', PATH: 'launch-dir' },
+                { PATH: 'launch-dir' },
+                {},
+                { Path: 'system-dir' },
+                OSType.Windows,
+            );
+
+            expect(result).to.deep.equal({ Path: ['launch-dir', 'system-dir'].join(delimiter) });
+        });
+
+        test('Keeps empty segments in a list', async () => {
+            setup_({ PYTHONPATH: 'system-dir' });
+
+            const env = await getDebugEnvironmentVariables({
+                env: { PythonPath: ['a', '', 'b'].join(delimiter) },
+            } as any);
+
+            expect(env.PYTHONPATH).to.equal(['a', '', 'b', 'system-dir'].join(delimiter));
+        });
+
+        test('Keeps an explicit null unset of a list variable', async () => {
+            setup_({ Path: 'system-dir' }, { Path: 'file-dir' });
+
+            const env = await getDebugEnvironmentVariables({
+                env: { PATH: null },
+                envFile: 'x.env',
+                console: 'internalConsole',
+            } as any);
+
+            expect(env.Path).to.equal(null);
+            expect(Object.keys(env).filter((k) => k.toUpperCase() === 'PATH')).to.deep.equal(['Path']);
+        });
+
+        test('Removes repeated list entries when there is only one spelling', async () => {
+            setup_({ Path: 'system-dir' }, { Path: 'shared-dir' });
+
+            const env = await getDebugEnvironmentVariables({
+                env: { Path: 'shared-dir' },
+                envFile: 'x.env',
+            } as any);
+
+            expect(env.Path).to.equal(['shared-dir', 'system-dir'].join(delimiter));
         });
 
         test('Launch PATH entries come before the system PATH and no duplicate key remains', async () => {
