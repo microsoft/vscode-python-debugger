@@ -111,8 +111,10 @@ jobs:
           echo ">>> Started xvfb"
         if: ${{ runner.os }} == 'Linux'
 
+      # Use a separate pipx home so the cached nox venv created with Python 3.10 is not reused.
       - name: Run tests
         run: pipx run nox --session tests
         shell: bash
         env:
           DISPLAY: ${{ env.DISPLAY }}
+          PIPX_HOME: ${{ runner.temp }}/pipx-tests
