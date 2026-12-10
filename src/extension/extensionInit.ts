@@ -253,7 +253,11 @@ export async function registerDebugger(context: IExtensionContext): Promise<IExt
     context.subscriptions.push(window.onDidChangeActiveTextEditor(updateDynamicPythonConfigAvailable));
 
     context.subscriptions.push(
-        await registerNoConfigDebug(context.environmentVariableCollection, context.extensionPath),
+        await registerNoConfigDebug(
+            context.environmentVariableCollection,
+            context.extensionPath,
+            context.globalStorageUri.fsPath,
+        ),
     );
 
     return buildApi();
