@@ -42,6 +42,16 @@ parameters:
     type: boolean
     default: true
 
+  - name: signWithoutPublish
+    displayName: Sign and generate SBOMs without publishing
+    type: boolean
+    default: false
+
+  - name: sbomFromVsix
+    displayName: Generate per-target SBOMs from VSIX metadata
+    type: boolean
+    default: true
+
   - name: buildPlatforms
     type: object
     default:
@@ -104,9 +114,11 @@ extends:
     standardizedVersioning: true
     customNPMRegistry: $(AZURE_ARTIFACTS_FEED)
     publishExtension: ${{ parameters.publishExtension }}
+    signWithoutPublish: ${{ parameters.signWithoutPublish }}
+    sbomFromVsix: ${{ parameters.sbomFromVsix }}
     teamName: $(TeamName)
-    ghCreateTag: true
-    ghCreateRelease: true
+    ghCreateTag: ${{ not(parameters.signWithoutPublish) }}
+    ghCreateRelease: ${{ not(parameters.signWithoutPublish) }}
     ghReleaseAddChangeLog: true
     sourceAnalysisPool: VSEng-MicroBuildVSStable
     pullLocalization: true

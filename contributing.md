@@ -45,6 +45,32 @@ npm run test
 
 Ensure all tests pass before submitting your pull request.
 
+## Bundled debugpy and SBOM detection
+
+Update the exact debugpy pin in `bundled/requirements.txt` when changing the
+bundled debugger version. `noxfile.py` reads this same pin for every target's
+wheel downloads, and source component scanning can discover the PyPI dependency
+from it. The requirements file itself is excluded from the VSIX.
+
+The PipReport detector requires pip and access to a package index containing the
+pinned version; the manifest alone does not verify coverage in a generated SBOM.
+It also does not set the extension's SBOM root version. The DevDiv pipelines
+enable `sbomFromVsix` in the shared template to produce per-target artifacts and
+SBOMs using each signed VSIX's package identity, rather than guessing one version
+for an aggregate artifact containing different product versions.
+
+For signing and SBOM validation without Marketplace publishing or GitHub
+tag/release creation, set `publishExtension: false` and
+`signWithoutPublish: true`. This still performs real signing and uploads pipeline
+artifacts; it does not distribute the extension. The default
+`signWithoutPublish: false` preserves the normal publish path.
+
+The focused tests use synthetic wheels and do not access a package index:
+
+```
+python -m unittest discover -s build -p test_bundled_libs.py
+```
+
 ## Coding Standards
 
 This project follows the coding standards and guidelines from the [vscode-python](https://github.com/microsoft/vscode-python/wiki/Coding#guidelines) repository. Please ensure your code adheres to these standards.
