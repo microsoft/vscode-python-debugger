@@ -19,6 +19,7 @@ import { IDebugConfigurationResolver } from './types';
 import { buildFileWithArgsLaunchDebugConfiguration } from './providers/fileLaunchWithArgs';
 import { getInterpreterDetails } from '../../common/python';
 import { traceLog } from '../../common/log/logging';
+import { RESTART_MATCHING_DEBUG_SESSION } from '../debugSessionRestart';
 
 export class PythonDebugConfigurationService implements IDebugConfigurationService {
     private cacheDebugConfig: DebugConfiguration | undefined = undefined;
@@ -27,6 +28,7 @@ export class PythonDebugConfigurationService implements IDebugConfigurationServi
         private readonly attachResolver: IDebugConfigurationResolver<AttachRequestArguments>,
         private readonly launchResolver: IDebugConfigurationResolver<LaunchRequestArguments>,
         private readonly multiStepFactory: IMultiStepInputFactory,
+        private readonly restartMatchingDebugSession?: (debugConfiguration: DebugConfiguration) => Promise<void>,
     ) {}
 
     public async provideDebugConfigurations(
@@ -113,7 +115,17 @@ export class PythonDebugConfigurationService implements IDebugConfigurationServi
         function resolve<T extends DebugConfiguration>(resolver: IDebugConfigurationResolver<T>) {
             return resolver.resolveDebugConfigurationWithSubstitutedVariables(folder, debugConfiguration as T, token);
         }
-        return debugConfiguration.request === 'attach' ? resolve(this.attachResolver) : resolve(this.launchResolver);
+        const resolvedConfiguration =
+            debugConfiguration.request === 'attach'
+                ? await resolve(this.attachResolver)
+                : await resolve(this.launchResolver);
+        if (resolvedConfiguration?.[RESTART_MATCHING_DEBUG_SESSION]) {
+            delete resolvedConfiguration[RESTART_MATCHING_DEBUG_SESSION];
+            if (resolvedConfiguration.request === 'launch' && !token?.isCancellationRequested) {
+                await this.restartMatchingDebugSession?.(resolvedConfiguration);
+            }
+        }
+        return resolvedConfiguration;
     }
 
     // eslint-disable-next-line consistent-return
