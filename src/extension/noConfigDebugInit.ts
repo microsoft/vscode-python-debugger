@@ -26,35 +26,29 @@ import { TriggerType } from './types';
  *
  * @param envVarCollection - The collection of environment variables to be modified.
  * @param extPath - The path to the extension directory.
+ * @param storagePath - The writable path for extension state.
  *
  * Environment Variables:
- * - `DEBUGPY_ADAPTER_ENDPOINTS`: Path to the file containing the debugger adapter endpoint.
+ * - `VSCODE_DEBUGPY_ADAPTER_ENDPOINTS`: Path to the file containing the debugger adapter endpoint.
  * - `BUNDLED_DEBUGPY_PATH`: Path to the bundled debugpy library.
  * - `PATH`: Prepends the path to the noConfigScripts directory.
  */
 export async function registerNoConfigDebug(
     envVarCollection: GlobalEnvironmentVariableCollection,
     extPath: string,
+    storagePath: string,
 ): Promise<Disposable> {
     const collection = envVarCollection;
 
-    // create a temp directory for the noConfigDebugAdapterEndpoints
-    // file path format: extPath/.noConfigDebugAdapterEndpoints/endpoint-<sessionId>.txt
-    // sessionId is unique per VS Code window, ensuring isolation between windows
-
-    const tempDirPath = path.join(extPath, '.noConfigDebugAdapterEndpoints');
+    // Keep a separate endpoint file for each VS Code window.
+    const tempDirPath = path.join(storagePath, '.noConfigDebugAdapterEndpoints');
     const sessionIdHash = crypto.createHash('sha256').update(env.sessionId).digest('hex').slice(0, 16);
     const endpointFilename = `endpoint-${sessionIdHash}.txt`;
     const tempFilePath = path.join(tempDirPath, endpointFilename);
 
-    // create the temp directory if it doesn't exist
-    if (!fs.existsSync(tempDirPath)) {
-        fs.mkdirSync(tempDirPath, { recursive: true });
-    } else {
-        // remove endpoint file in the temp directory if it exists
-        if (fs.existsSync(tempFilePath)) {
-            fs.unlinkSync(tempFilePath);
-        }
+    fs.mkdirSync(tempDirPath, { recursive: true, mode: 0o700 });
+    if (fs.existsSync(tempFilePath)) {
+        fs.unlinkSync(tempFilePath);
     }
     // clear the env var collection to remove any existing env vars
     collection.clear();

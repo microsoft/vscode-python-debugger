@@ -26,7 +26,8 @@ suite('setup for no-config debug scenario', function () {
     let context: TypeMoq.IMock<IExtensionContext>;
     let noConfigScriptsDir: string;
     let bundledDebugPath: string;
-    let DEBUGPY_ADAPTER_ENDPOINTS = 'DEBUGPY_ADAPTER_ENDPOINTS';
+    let testRoot: string;
+    let endpointDir: string;
     let BUNDLED_DEBUGPY_PATH = 'BUNDLED_DEBUGPY_PATH';
     const testSessionId = 'test-session-id-1234';
     const hashedSessionId = crypto.createHash('sha256').update(testSessionId).digest('hex').slice(0, 16);
@@ -34,10 +35,16 @@ suite('setup for no-config debug scenario', function () {
     const testDataDir = path.join(__dirname, 'testData');
     const testFilePath = path.join(testDataDir, 'debuggerAdapterEndpoint.txt');
     setup(() => {
+        testRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'debugpy-no-config-'));
         try {
             context = TypeMoq.Mock.ofType<IExtensionContext>();
 
-            context.setup((c) => (c as any).extensionPath).returns(() => os.tmpdir());
+            const storageUri = Uri.file(path.join(testRoot, 'storage'));
+            const extensionPath = path.join(testRoot, 'extension');
+            fs.mkdirSync(extensionPath);
+            endpointDir = path.join(storageUri.fsPath, '.noConfigDebugAdapterEndpoints');
+            context.setup((c) => c.globalStorageUri).returns(() => storageUri);
+            context.setup((c) => c.extensionPath).returns(() => extensionPath);
             context.setup((c) => c.subscriptions).returns(() => []);
             noConfigScriptsDir = path.join(context.object.extensionPath, 'bundled/scripts/noConfigScripts');
             bundledDebugPath = path.join(context.object.extensionPath, 'bundled/libs/debugpy');
@@ -55,34 +62,19 @@ suite('setup for no-config debug scenario', function () {
     });
     teardown(() => {
         sinon.restore();
+        fs.rmSync(testRoot, { recursive: true, force: true });
     });
 
-    test('should add environment variables for DEBUGPY_ADAPTER_ENDPOINTS, BUNDLED_DEBUGPY_PATH, and PATH', async () => {
+    test('should use writable storage for the endpoint and the installation for bundled resources', async () => {
         const environmentVariableCollectionMock = TypeMoq.Mock.ofType<any>();
         envVarCollectionReplaceStub = sinon.stub();
         envVarCollectionAppendStub = sinon.stub();
 
-        // set up the environment variable collection mock including asserts for the key, value pairs
         environmentVariableCollectionMock
             .setup((x) => x.replace(TypeMoq.It.isAny(), TypeMoq.It.isAny()))
-            .callback((key, value) => {
-                if (key === DEBUGPY_ADAPTER_ENDPOINTS) {
-                    assert(value.includes('endpoint-'));
-                } else if (key === BUNDLED_DEBUGPY_PATH) {
-                    assert(value === bundledDebugPath);
-                } else if (key === 'PYDEVD_DISABLE_FILE_VALIDATION') {
-                    assert(value === '1');
-                }
-            })
             .returns(envVarCollectionReplaceStub);
         environmentVariableCollectionMock
             .setup((x) => x.prepend(TypeMoq.It.isAny(), TypeMoq.It.isAny()))
-            .callback((key, value) => {
-                if (key === 'PATH') {
-                    const pathSeparator = process.platform === 'win32' ? ';' : ':';
-                    assert(value === `${noConfigScriptsDir}${pathSeparator}`);
-                }
-            })
             .returns(envVarCollectionAppendStub);
 
         context.setup((c) => c.environmentVariableCollection).returns(() => environmentVariableCollectionMock.object);
@@ -90,11 +82,20 @@ suite('setup for no-config debug scenario', function () {
         setupFileSystemWatchers();
 
         // run init for no config debug
-        await registerNoConfigDebug(context.object.environmentVariableCollection, context.object.extensionPath);
+        await registerNoConfigDebug(
+            context.object.environmentVariableCollection,
+            context.object.extensionPath,
+            context.object.globalStorageUri.fsPath,
+        );
 
-        // assert that functions called right number of times
-        sinon.assert.calledThrice(envVarCollectionReplaceStub);
-        sinon.assert.calledOnce(envVarCollectionAppendStub);
+        const endpoint = path.join(endpointDir, `endpoint-${hashedSessionId}.txt`);
+        sinon.assert.calledWithExactly(envVarCollectionReplaceStub, 'VSCODE_DEBUGPY_ADAPTER_ENDPOINTS', endpoint);
+        sinon.assert.calledWithExactly(envVarCollectionReplaceStub, 'PYDEVD_DISABLE_FILE_VALIDATION', '1');
+        sinon.assert.calledWithExactly(envVarCollectionReplaceStub, BUNDLED_DEBUGPY_PATH, bundledDebugPath);
+        const pathSeparator = process.platform === 'win32' ? ';' : ':';
+        sinon.assert.calledOnceWithExactly(envVarCollectionAppendStub, 'PATH', `${noConfigScriptsDir}${pathSeparator}`);
+        expect(fs.statSync(endpointDir).isDirectory()).to.equal(true);
+        expect(fs.readdirSync(context.object.extensionPath)).to.be.empty;
     });
 
     test('should always add separator when prepending to PATH', async () => {
@@ -125,7 +126,11 @@ suite('setup for no-config debug scenario', function () {
         setupFileSystemWatchers();
 
         // run init for no config debug
-        await registerNoConfigDebug(context.object.environmentVariableCollection, context.object.extensionPath);
+        await registerNoConfigDebug(
+            context.object.environmentVariableCollection,
+            context.object.extensionPath,
+            context.object.globalStorageUri.fsPath,
+        );
 
         // assert that prepend was called for PATH
         sinon.assert.calledOnce(envVarCollectionAppendStub);
@@ -138,14 +143,15 @@ suite('setup for no-config debug scenario', function () {
         let createFileSystemWatcherFunct = setupFileSystemWatchers();
 
         // Act
-        await registerNoConfigDebug(context.object.environmentVariableCollection, context.object.extensionPath);
+        await registerNoConfigDebug(
+            context.object.environmentVariableCollection,
+            context.object.extensionPath,
+            context.object.globalStorageUri.fsPath,
+        );
 
         // Assert
         sinon.assert.calledOnce(createFileSystemWatcherFunct);
-        const expectedPattern = new RelativePattern(
-            path.join(os.tmpdir(), '.noConfigDebugAdapterEndpoints'),
-            `endpoint-${hashedSessionId}.txt`,
-        );
+        const expectedPattern = new RelativePattern(endpointDir, `endpoint-${hashedSessionId}.txt`);
         sinon.assert.calledWith(createFileSystemWatcherFunct, expectedPattern);
     });
 
@@ -174,7 +180,11 @@ suite('setup for no-config debug scenario', function () {
         const debugStub = sinon.stub(utils, 'debugStartDebugging').resolves(true);
 
         // Act
-        await registerNoConfigDebug(context.object.environmentVariableCollection, context.object.extensionPath);
+        await registerNoConfigDebug(
+            context.object.environmentVariableCollection,
+            context.object.extensionPath,
+            context.object.globalStorageUri.fsPath,
+        );
 
         // Assert
         sinon.assert.calledOnce(debugStub);
@@ -210,27 +220,25 @@ suite('setup for no-config debug scenario', function () {
         sinon.assert.calledWith(debugStub, undefined, expectedConfig, optionsExpected);
     });
 
-    test('should check if tempFilePath exists when debuggerAdapterEndpointFolder exists', async () => {
-        // Arrange
+    test('should remove a stale endpoint for this window and preserve other endpoints', async () => {
         const environmentVariableCollectionMock = TypeMoq.Mock.ofType<any>();
         context.setup((c) => c.environmentVariableCollection).returns(() => environmentVariableCollectionMock.object);
+        setupFileSystemWatchers();
 
-        const fsExistsSyncStub = sinon.stub(fs, 'existsSync').returns(true);
-        const fsUnlinkSyncStub = sinon.stub(fs, 'unlinkSync');
+        const staleEndpoint = path.join(endpointDir, `endpoint-${hashedSessionId}.txt`);
+        const otherEndpoint = path.join(endpointDir, 'endpoint-other-window.txt');
+        fs.mkdirSync(endpointDir, { recursive: true });
+        fs.writeFileSync(staleEndpoint, '');
+        fs.writeFileSync(otherEndpoint, '');
 
-        // Act
-        await registerNoConfigDebug(context.object.environmentVariableCollection, context.object.extensionPath);
-
-        // Assert
-        sinon.assert.calledWith(
-            fsExistsSyncStub,
-            sinon.match((value: any) => value.includes('endpoint-')),
+        await registerNoConfigDebug(
+            context.object.environmentVariableCollection,
+            context.object.extensionPath,
+            context.object.globalStorageUri.fsPath,
         );
-        sinon.assert.calledOnce(fsUnlinkSyncStub);
 
-        // Cleanup
-        fsExistsSyncStub.restore();
-        fsUnlinkSyncStub.restore();
+        expect(fs.existsSync(staleEndpoint)).to.equal(false);
+        expect(fs.existsSync(otherEndpoint)).to.equal(true);
     });
 
     test('debugpy.ps1 forwards array arguments as separate arguments', async function () {
