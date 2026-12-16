@@ -282,6 +282,11 @@ suite('Debug - restart debug session', () => {
             getDebugCommandLine({ ...backSlashes, args: ['a\\b'] }, 'win32'),
         );
         expect(getDebugCommandLine(forwardSlashes, 'linux')).to.not.equal(getDebugCommandLine(backSlashes, 'linux'));
+        expect(
+            getDebugCommandLine(createConfig({ ...backSlashes, program: '\\\\?\\C:\\workspace/app.py' }), 'win32'),
+        ).to.not.equal(
+            getDebugCommandLine(createConfig({ ...backSlashes, program: '\\\\?\\C:\\workspace\\app.py' }), 'win32'),
+        );
     });
 
     test('Untracked sessions are not stopped', async () => {

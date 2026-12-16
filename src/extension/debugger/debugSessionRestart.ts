@@ -16,7 +16,10 @@ function containsUnresolvedVariable(value: unknown): boolean {
 }
 
 function normalizePathSeparators(value: string, platform: NodeJS.Platform): string {
-    return platform === 'win32' ? value.replace(/\//g, '\\') : value;
+    if (platform !== 'win32' || /^[\\/]{2}[?.][\\/]/.test(value)) {
+        return value;
+    }
+    return value.replace(/\//g, '\\');
 }
 
 export function getDebugCommandLine(
