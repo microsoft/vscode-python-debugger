@@ -262,6 +262,28 @@ suite('Debug - restart debug session', () => {
         sinon.assert.notCalled(stopDebugging);
     });
 
+    test('Treats forward and back slashes as the same path on Windows', () => {
+        const forwardSlashes = createConfig({
+            program: 'C:/workspace/app.py',
+            python: 'C:/workspace/.venv/Scripts/python.exe',
+            cwd: 'C:/workspace',
+        });
+        const backSlashes = createConfig({
+            program: 'C:\\workspace\\app.py',
+            python: 'C:\\workspace\\.venv\\Scripts\\python.exe',
+            cwd: 'C:\\workspace',
+        });
+
+        expect(getDebugCommandLine(forwardSlashes, 'win32')).to.equal(getDebugCommandLine(backSlashes, 'win32'));
+        expect(getDebugCommandLine(forwardSlashes, 'win32')).to.not.equal(
+            getDebugCommandLine(createConfig({ ...backSlashes, program: 'C:\\workspace\\other.py' }), 'win32'),
+        );
+        expect(getDebugCommandLine({ ...forwardSlashes, args: ['a/b'] }, 'win32')).to.not.equal(
+            getDebugCommandLine({ ...backSlashes, args: ['a\\b'] }, 'win32'),
+        );
+        expect(getDebugCommandLine(forwardSlashes, 'linux')).to.not.equal(getDebugCommandLine(backSlashes, 'linux'));
+    });
+
     test('Untracked sessions are not stopped', async () => {
         const tracker = new DebugSessionTracker();
         const existing = createSession('1', createConfig());
@@ -279,7 +301,7 @@ suite('Debug - restart debug session', () => {
         stubResolverDependencies(['/workspace'], '/clicked/app.py');
         sinon.stub(pythonApi, 'getInterpreterDetails').callsFake(async (resource?: Uri) => ({
             path: [
-                resource?.fsPath.startsWith('/configured')
+                resource?.fsPath.replace(/\\/g, '/').startsWith('/configured')
                     ? '/configured/.venv/bin/python'
                     : '/clicked/.venv/bin/python',
             ],
@@ -327,7 +349,7 @@ suite('Debug - restart debug session', () => {
 
         const resolved = await resolveLaunchConfiguration(config, tracker, stopDebugging);
 
-        expect(resolved?.cwd).to.equal('/standalone');
+        expect(resolved?.cwd).to.equal(Uri.file('/standalone').fsPath);
         expect(resolved).to.not.have.property(RESTART_MATCHING_DEBUG_SESSION);
         sinon.assert.calledOnceWithExactly(stopDebugging, existing);
     });

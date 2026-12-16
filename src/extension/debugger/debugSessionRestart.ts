@@ -15,8 +15,15 @@ function containsUnresolvedVariable(value: unknown): boolean {
     return Array.isArray(value) && value.some(containsUnresolvedVariable);
 }
 
-export function getDebugCommandLine(config: DebugConfiguration): string | undefined {
-    const platformKey = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'osx' : 'linux';
+function normalizePathSeparators(value: string, platform: NodeJS.Platform): string {
+    return platform === 'win32' ? value.replace(/\//g, '\\') : value;
+}
+
+export function getDebugCommandLine(
+    config: DebugConfiguration,
+    platform: NodeJS.Platform = process.platform,
+): string | undefined {
+    const platformKey = platform === 'win32' ? 'windows' : platform === 'darwin' ? 'osx' : 'linux';
     const platformOverrides = config[platformKey];
     if (platformOverrides && typeof platformOverrides === 'object') {
         config = { ...config, ...platformOverrides };
@@ -49,7 +56,14 @@ export function getDebugCommandLine(config: DebugConfiguration): string | undefi
     ) {
         return undefined;
     }
-    return JSON.stringify([python, pythonArgs, targetKind, target, args, cwd]);
+    return JSON.stringify([
+        normalizePathSeparators(python, platform),
+        pythonArgs,
+        targetKind,
+        targetKind === 'program' ? normalizePathSeparators(target, platform) : target,
+        args,
+        normalizePathSeparators(cwd, platform),
+    ]);
 }
 
 export class DebugSessionTracker {
