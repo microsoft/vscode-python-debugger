@@ -6,6 +6,7 @@ import { DebugConfiguration, Uri } from 'vscode';
 import { DebugPurpose, LaunchRequestArguments } from '../types';
 import { getConfigurationsByUri } from './configuration/launch.json/launchJsonReader';
 import { DebuggerTypeName } from '../constants';
+import { getConfiguration } from '../common/vscodeapi';
 
 export async function getDebugConfiguration(uri?: Uri): Promise<DebugConfiguration> {
     const configs = (await getConfigurationsByUri(uri)).filter((c) => c.request === 'launch');
@@ -21,11 +22,13 @@ export async function getDebugConfiguration(uri?: Uri): Promise<DebugConfigurati
             return config;
         }
     }
+    const executeInFileDir = getConfiguration('python', uri).get<boolean>('terminal.executeInFileDir', false);
     return {
         name: `Debug ${uri ? path.basename(uri.fsPath) : 'File'}`,
         type: DebuggerTypeName,
         request: 'launch',
         program: uri?.fsPath ?? '${file}',
         console: 'integratedTerminal',
+        cwd: executeInFileDir ? (uri ? path.dirname(uri.fsPath) : '${fileDirname}') : undefined,
     };
 }
