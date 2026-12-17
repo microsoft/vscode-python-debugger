@@ -33,6 +33,11 @@ import { EventName } from './telemetry/constants';
 import { getInterpreterDetails, runPythonExtensionCommand } from './common/python';
 import { noop } from './common/utils/misc';
 import { getDebugConfiguration } from './debugger/debugCommands';
+import {
+    DebugSessionTracker,
+    RESTART_MATCHING_DEBUG_SESSION,
+    stopMatchingDebugSessions,
+} from './debugger/debugSessionRestart';
 import { PersistentStateFactory } from './common/persistentState';
 import { DebugAdapterDescriptorFactory } from './debugger/adapter/factory';
 import { DebugSessionLoggingFactory } from './debugger/adapter/logging';
@@ -56,6 +61,7 @@ import { traceLog } from './common/log/logging';
 import { registerNoConfigDebug } from './noConfigDebugInit';
 
 export async function registerDebugger(context: IExtensionContext): Promise<IExtensionApi> {
+    const debugSessionTracker = new DebugSessionTracker();
     const childProcessAttachService = new ChildProcessAttachService();
     const childProcessAttachEventHandler = new ChildProcessAttachEventHandler(childProcessAttachService);
 
@@ -71,6 +77,11 @@ export async function registerDebugger(context: IExtensionContext): Promise<IExt
         attachConfigurationResolver,
         launchConfigurationResolver,
         multiStepInputFactory,
+        async (debugConfiguration) => {
+            await stopMatchingDebugSessions(debugSessionTracker, debugConfiguration, (session) =>
+                debug.stopDebugging(session),
+            );
+        },
     );
     context.subscriptions.push(debug.registerDebugConfigurationProvider(DebuggerTypeName, debugConfigProvider));
 
@@ -95,6 +106,11 @@ export async function registerDebugger(context: IExtensionContext): Promise<IExt
                 return;
             }
             const config = await getDebugConfiguration(file);
+            if (getConfiguration('debugpy', file).get<boolean>('restartDebugSession', true)) {
+                config[RESTART_MATCHING_DEBUG_SESSION] = true;
+            } else {
+                delete config[RESTART_MATCHING_DEBUG_SESSION];
+            }
             startDebugging(undefined, config);
         }),
     );
@@ -146,6 +162,7 @@ export async function registerDebugger(context: IExtensionContext): Promise<IExt
 
     context.subscriptions.push(
         debug.onDidStartDebugSession((debugSession) => {
+            debugSessionTracker.track(debugSession);
             const shouldTerminalFocusOnStart = getConfiguration('python', debugSession.workspaceFolder?.uri)?.terminal
                 .focusAfterLaunch;
             if (shouldTerminalFocusOnStart) {
@@ -192,7 +209,8 @@ export async function registerDebugger(context: IExtensionContext): Promise<IExt
     );
 
     context.subscriptions.push(
-        debug.onDidTerminateDebugSession(() => {
+        debug.onDidTerminateDebugSession((debugSession) => {
+            debugSessionTracker.untrack(debugSession);
             debugPortAttributesProvider.resetPortAttribute();
         }),
     );

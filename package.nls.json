@@ -5,5 +5,6 @@
     "debugpy.command.reportIssue.title": "Report Issue...",
     "debugpy.command.viewOutput.title": "Show Output",
     "debugpy.debugJustMyCode.description": "When debugging only step through user-written code. Disable this to allow stepping into library code.",
+    "debugpy.restartDebugSession.description": "When running 'Debug Python File', restart the existing debug session if it has the exact same command line, instead of starting another session. Disable this to allow multiple sessions with the same command line.",
     "debugpy.showPythonInlineValues.description": "Whether to display inline values in the editor while debugging."
 }

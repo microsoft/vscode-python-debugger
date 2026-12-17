@@ -141,6 +141,12 @@
                     "scope": "resource",
                     "type": "boolean"
                 },
+                "debugpy.restartDebugSession": {
+                    "default": true,
+                    "description": "%debugpy.restartDebugSession.description%",
+                    "scope": "resource",
+                    "type": "boolean"
+                },
                 "debugpy.showPythonInlineValues": {
                     "default": false,
                     "description": "%debugpy.showPythonInlineValues.description%",
